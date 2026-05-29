@@ -89,9 +89,66 @@ else{const exp=eInt-f.bias;value=(s==='1'?-1:1)*(1+frac)*Math.pow(2,exp);normali
 return {bits,s,eBits,fracBits,eInt,frac,kind,value,normalized,formula};}
 function numToBits(value,fmt){if(fmt==32){const buf=new ArrayBuffer(4),dv=new DataView(buf);dv.setFloat32(0,value,false);return toBinaryInt(dv.getUint32(0,false),32)}if(fmt==64){const buf=new ArrayBuffer(8),dv=new DataView(buf);dv.setFloat64(0,value,false);let hi=BigInt(dv.getUint32(0,false)),lo=BigInt(dv.getUint32(4,false));return ((hi<<32n)|lo).toString(2).padStart(64,'0')}return float16Bits(value)}
 function float16Bits(val){if(Number.isNaN(val))return '0111111000000000';let s=(val<0||Object.is(val,-0))?1:0;let x=Math.abs(val);if(x===Infinity)return s+'111110000000000';if(x===0)return s+'000000000000000';let exp=Math.floor(Math.log2(x));let mant=x/2**exp;let e=exp+15;if(e>=31)return s+'111110000000000';let frac;if(e<=0){frac=Math.round(x/2**(-14)*2**10);if(frac===0)return s+'000000000000000';if(frac>=1024){e=1;frac=0}else return s+'00000'+toBinaryInt(frac,10)}else{frac=Math.round((mant-1)*2**10);if(frac===1024){e++;frac=0;if(e>=31)return s+'111110000000000'} }return String(s)+toBinaryInt(e,5)+toBinaryInt(frac,10)}
-function exactDecimalInfo(input,stored){const original=Number(input);if(!Number.isFinite(original)||!Number.isFinite(stored))return {round:false,msg:''};const round= !Object.is(original,stored); const diff=stored-original; return {round,msg:round?`入力値と保存された値が完全には一致しません。差は約 ${diff} です。`:'入力値は、この形式で表示上は同じ値として保存されています。'} }
+function decimalTextToRational(text){
+  text=String(text).trim();
+  const m=text.match(/^([+-])?(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/);
+  if(!m)return null;
+  const sign=m[1]==='-'?-1n:1n;
+  const intPart=m[2]||'0';
+  const fracPart=(m[3]!==undefined?m[3]:(m[4]||''));
+  const exp10=Number(m[5]||0);
+  let digits=(intPart+fracPart).replace(/^0+(?=\d)/,'');
+  if(digits==='')digits='0';
+  if(digits.length>350)return null;
+  let num=BigInt(digits)*sign;
+  let den=1n;
+  const scale=fracPart.length-exp10;
+  if(scale>0){
+    if(scale>350)return null;
+    den=10n**BigInt(scale);
+  }else if(scale<0){
+    if(-scale>350)return null;
+    num*=10n**BigInt(-scale);
+  }
+  return reduceRational({num,den});
+}
+function reduceRational(r){
+  let a=r.num<0n?-r.num:r.num,b=r.den;
+  while(b!==0n){const t=a%b;a=b;b=t;}
+  return {num:r.num/a,den:r.den/a};
+}
+function storedRationalFromBits(parsed,fmt){
+  const f=formats[fmt];
+  if(parsed.kind==='zero')return {num:0n,den:1n};
+  if(parsed.kind!=='normal'&&parsed.kind!=='subnormal')return null;
+  const sign=parsed.s==='1'?-1n:1n;
+  const fracInt=BigInt('0b'+(parsed.fracBits||'0'));
+  const hidden=parsed.kind==='normal'?(1n<<BigInt(f.fb)):0n;
+  const mant=hidden+fracInt;
+  const exp=(parsed.kind==='normal'?parsed.eInt-f.bias:1-f.bias)-f.fb;
+  if(exp>=0)return reduceRational({num:sign*mant*(1n<<BigInt(exp)),den:1n});
+  return reduceRational({num:sign*mant,den:1n<<BigInt(-exp)});
+}
+function rationalEqual(a,b){
+  return a.num===b.num&&a.den===b.den;
+}
+function exactDecimalInfo(input,parsed,fmt){
+  const original=Number(input);
+  const stored=parsed.value;
+  if(!Number.isFinite(original)||!Number.isFinite(stored))return {round:false,msg:''};
+  const originalRat=decimalTextToRational(input);
+  const storedRat=storedRationalFromBits(parsed,fmt);
+  if(!originalRat||!storedRat){
+    const round=!Object.is(original,stored);
+    const diff=stored-original;
+    return {round,msg:round?`入力値と保存された値が完全には一致しません。差は約 ${diff} です。`:'入力値は、この形式で表示上は同じ値として保存されています。'};
+  }
+  const round=!rationalEqual(originalRat,storedRat);
+  const diff=stored-original;
+  return {round,msg:round?`入力された１０進数は、この形式では正確に表せません。近い値に丸めて保存されています。表示上の差は約 ${diff} です。`:'入力値は、この形式で正確に表現できます。'};
+}
 function renderDecode(parsed,fmt,originalInput){const f=formats[fmt];return `${bitView(parsed.bits,fmt)}<div class="grid"><div class="card"><h3>分解</h3><p><span class="pill sign">符号部</span> ${parsed.s} → ${parsed.s==='1'?'負の数':'正の数'}</p><p><span class="pill exp">指数部</span> ${parsed.eBits}₂ = ${parsed.eInt}、実際の指数 = ${parsed.eInt} - ${f.bias}</p><p><span class="pill frac">仮数部</span> ${parsed.fracBits}</p></div><div class="card"><h3>結果</h3><p>正規化した表記：<span class="mono">${parsed.normalized}</span></p><p class="result">１０進数：${String(parsed.value)}</p></div></div><details open><summary>初心者向けの計算手順</summary><ol class="steps"><li>一番左の１ビットを見ます。０なら正、１なら負です。</li><li>次に指数部を２進数から１０進数に直します。今回は <span class="mono">${parsed.eBits}₂ = ${parsed.eInt}</span> です。</li><li>正規化数では、指数部からバイアス ${f.bias} を引きます。</li><li>仮数部の前には、普通は隠れた <span class="mono">1.</span> があると考えます。</li><li>したがって、計算式は <span class="mono">${parsed.formula}</span> です。</li></ol></details>`}
-function convert(){try{const input=$('decInput').value.trim();const value=Number(input);const fmt=Number($('formatSelect').value);if(input===''||Number.isNaN(value))throw new Error('１０進数として読める値を入力してください。');const bits=numToBits(value,fmt);const p=parseBits(bits,fmt);const r=exactDecimalInfo(input,p.value);$('bitsInput').value=bits;$('formatSelect2').value=String(fmt);$('decResult').innerHTML=`${r.round?`<div class="notice"><b>丸め誤差があります。</b> ${r.msg}</div>`:`<div class="ok">${r.msg}</div>`}${renderDecode(p,fmt,input)}`;}catch(e){$('decResult').innerHTML=`<div class="notice">${e.message}</div>`}}
+function convert(){try{const input=$('decInput').value.trim();const value=Number(input);const fmt=Number($('formatSelect').value);if(input===''||Number.isNaN(value))throw new Error('１０進数として読める値を入力してください。');const bits=numToBits(value,fmt);const p=parseBits(bits,fmt);const r=exactDecimalInfo(input,p,fmt);$('bitsInput').value=bits;$('formatSelect2').value=String(fmt);$('decResult').innerHTML=`${r.round?`<div class="notice"><b>丸め誤差があります。</b> ${r.msg}</div>`:`<div class="ok">${r.msg}</div>`}${renderDecode(p,fmt,input)}`;}catch(e){$('decResult').innerHTML=`<div class="notice">${e.message}</div>`}}
 function decode(){try{const fmt=Number($('formatSelect2').value);const p=parseBits($('bitsInput').value,fmt);$('bitsResult').innerHTML=renderDecode(p,fmt,'');}catch(e){$('bitsResult').innerHTML=`<div class="notice">${e.message}</div>`}}
 $('convertBtn').addEventListener('click',convert);$('decodeBtn').addEventListener('click',decode);$('formatSelect2').addEventListener('change',()=>{const fmt=Number($('formatSelect2').value);$('bitsInput').value=$('bitsInput').value.replace(/\s+/g,'').slice(0,formats[fmt].total)});convert();decode();
 </script>
