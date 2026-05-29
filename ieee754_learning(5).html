@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>浮動小数点数 IEEE754 学習ページ</title>
+<style>
+  :root{
+    --bg:#f7f8fb; --panel:#fff; --ink:#1f2937; --muted:#5b6575; --line:#d8dee9;
+    --sign:#0072B2; --exp:#E69F00; --frac:#009E73; --warn:#D55E00; --info:#6b5b95;
+    --soft-sign:#d9edf8; --soft-exp:#fff0cf; --soft-frac:#d9f3e9; --soft-warn:#ffe5d9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+  header{padding:28px 18px;background:#1f2937;color:#fff}
+  header .wrap, main{max-width:1100px;margin:auto}
+  h1{margin:0 0 8px;font-size:clamp(24px,4vw,38px)}
+  h2{margin:0 0 12px;font-size:24px;border-left:8px solid var(--info);padding-left:10px}
+  h3{margin:18px 0 8px;font-size:18px}
+  main{padding:18px}
+  section,.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:16px 0;box-shadow:0 3px 12px rgba(0,0,0,.04)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  label{font-weight:700;display:block;margin-bottom:6px}
+  input,select,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:#fff;color:var(--ink)}
+  input{width:100%}
+  button{cursor:pointer;background:#1f2937;color:#fff;border-color:#1f2937;font-weight:700}
+  button.secondary{background:#fff;color:#1f2937}
+  .small{font-size:14px;color:var(--muted)}
+  .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-weight:700;margin:2px;border:1px solid var(--line)}
+  .sign{background:var(--soft-sign);border-color:var(--sign);color:#003f63}.exp{background:var(--soft-exp);border-color:var(--exp);color:#5a3a00}.frac{background:var(--soft-frac);border-color:var(--frac);color:#00533d}.warn{background:var(--soft-warn);border-color:var(--warn);color:#7a2600}
+  .bits{display:flex;flex-wrap:wrap;gap:3px;margin:10px 0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:18px;line-height:1.2}
+  .bit{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:32px;border-radius:7px;border:2px solid #aaa;font-weight:800}
+  .bit.sign{border-color:var(--sign)}.bit.exp{border-color:var(--exp)}.bit.frac{border-color:var(--frac)}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:#f1f3f7;border-radius:8px;padding:2px 6px}
+  .result{font-size:18px;font-weight:700;word-break:break-all}
+  .steps li{margin:7px 0}.notice{border-left:8px solid var(--warn);background:var(--soft-warn);padding:12px;border-radius:10px}.ok{border-left:8px solid var(--frac);background:var(--soft-frac);padding:12px;border-radius:10px}
+  .table-wrap{overflow:auto} table{border-collapse:collapse;width:100%;min-width:640px} th,td{border:1px solid var(--line);padding:9px;text-align:left} th{background:#eef1f6}
+  details{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fbfcff} summary{font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>浮動小数点数 IEEE754 学習ページ</h1><p>１６ビット・３２ビット・６４ビットの符号部、指数部、仮数部を色分けし、１０進数との変換を確認できます。</p></div></header>
+<main>
+<section>
+  <h2>なぜ浮動小数点数を使うのか</h2>
+  <p>コンピュータは、すべての数を有限個の０と１で表します。しかし、整数だけでは <span class="mono">0.1</span> や <span class="mono">3.14</span>、または非常に大きい数や小さい数をうまく扱えません。そこで、数を「<b>符号</b>」「<b>だいたいの大きさを表す指数</b>」「<b>細かい値を表す仮数</b>」に分けて保存します。これが浮動小数点数です。</p>
+  <p>ただし、限られたビット数で保存するため、すべての１０進小数を正確には表せません。たとえば <span class="mono">0.1</span> は２進数では有限桁にならないため、近い値に丸められます。</p>
+</section>
+
+<section>
+  <h2>１０進数からIEEE754形式へ</h2>
+  <div class="grid">
+    <div><label for="decInput">１０進数を入力</label><input id="decInput" value="0.1" inputmode="decimal" /></div>
+    <div><label for="formatSelect">形式</label><select id="formatSelect"><option value="16">１６ビット half precision</option><option value="32" selected>３２ビット single precision</option><option value="64">６４ビット double precision</option></select></div>
+    <div style="align-self:end"><button id="convertBtn">変換する</button></div>
+  </div>
+  <div id="decResult"></div>
+</section>
+
+<section>
+  <h2>IEEE754形式から１０進数へ</h2>
+  <div class="grid">
+    <div><label for="bitsInput">ビット列を入力</label><input id="bitsInput" value="00111101110011001100110011001101" /></div>
+    <div><label for="formatSelect2">形式</label><select id="formatSelect2"><option value="16">１６ビット</option><option value="32" selected>３２ビット</option><option value="64">６４ビット</option></select></div>
+    <div style="align-self:end"><button id="decodeBtn">１０進数に戻す</button></div>
+  </div>
+  <p class="small">空白を入れてもかまいません。例：３２ビットなら３２個の０または１を入力します。</p>
+  <div id="bitsResult"></div>
+</section>
+
+<section>
+  <h2>形式ごとの違い</h2>
+  <div class="table-wrap"><table><thead><tr><th>形式</th><th>全体</th><th class="sign">符号部</th><th class="exp">指数部</th><th class="frac">仮数部</th><th>バイアス</th></tr></thead><tbody>
+    <tr><td>１６ビット</td><td>１６</td><td>１</td><td>５</td><td>１０</td><td>１５</td></tr>
+    <tr><td>３２ビット</td><td>３２</td><td>１</td><td>８</td><td>２３</td><td>１２７</td></tr>
+    <tr><td>６４ビット</td><td>６４</td><td>１</td><td>１１</td><td>５２</td><td>１０２３</td></tr>
+  </tbody></table></div>
+</section>
+</main>
+<script>
+const formats={16:{total:16,eb:5,fb:10,bias:15},32:{total:32,eb:8,fb:23,bias:127},64:{total:64,eb:11,fb:52,bias:1023}};
+const $=id=>document.getElementById(id);
+function bitView(bits,fmt){const f=formats[fmt];return `<div class="legend"><span class="pill sign">符号部</span><span class="pill exp">指数部</span><span class="pill frac">仮数部</span></div><div class="bits">${bits.split('').map((b,i)=>`<span class="bit ${i===0?'sign':i<=f.eb?'exp':'frac'}" title="${i+1}ビット目">${b}</span>`).join('')}</div>`}
+function toBinaryInt(n,w){return n.toString(2).padStart(w,'0')}
+function parseBits(bits,fmt){bits=bits.replace(/\s+/g,'');const f=formats[fmt];if(!/^[01]+$/.test(bits)||bits.length!==f.total)throw new Error(`${f.total}個の０または１を入力してください。`);const s=bits[0];const eBits=bits.slice(1,1+f.eb);const fracBits=bits.slice(1+f.eb);const eInt=parseInt(eBits,2);const fracInt=BigInt('0b'+(fracBits||'0'));let frac=0;for(let i=0;i<fracBits.length;i++)if(fracBits[i]==='1')frac+=Math.pow(2,-(i+1));let kind='normal',value,normalized,formula;if(eInt===0){if(fracInt===0n){kind='zero';value=s==='1'?-0:0;normalized='０';formula='指数部も仮数部も０なので、値は０です。'}else{kind='subnormal';const exp=1-f.bias;value=(s==='1'?-1:1)*frac*Math.pow(2,exp);normalized=`${s==='1'?'-':''}0.${fracBits}₂ × 2^${exp}`;formula=`非正規化数：(-1)^${s} × 0.${fracBits}₂ × 2^${exp}`;}}
+else if(eInt===(2**f.eb)-1){if(fracInt===0n){kind='infinity';value=s==='1'?-Infinity:Infinity;normalized=s==='1'?'-∞':'∞';formula='指数部がすべて１、仮数部が０なので無限大です。'}else{kind='nan';value=NaN;normalized='NaN';formula='指数部がすべて１、仮数部が０以外なので数ではありません。'}}
+else{const exp=eInt-f.bias;value=(s==='1'?-1:1)*(1+frac)*Math.pow(2,exp);normalized=`${s==='1'?'-':''}1.${fracBits}₂ × 2^${exp}`;formula=`(-1)^${s} × 1.${fracBits}₂ × 2^(${eInt} - ${f.bias})`;}
+return {bits,s,eBits,fracBits,eInt,frac,kind,value,normalized,formula};}
+function numToBits(value,fmt){if(fmt==32){const buf=new ArrayBuffer(4),dv=new DataView(buf);dv.setFloat32(0,value,false);return toBinaryInt(dv.getUint32(0,false),32)}if(fmt==64){const buf=new ArrayBuffer(8),dv=new DataView(buf);dv.setFloat64(0,value,false);let hi=BigInt(dv.getUint32(0,false)),lo=BigInt(dv.getUint32(4,false));return ((hi<<32n)|lo).toString(2).padStart(64,'0')}return float16Bits(value)}
+function float16Bits(val){if(Number.isNaN(val))return '0111111000000000';let s=(val<0||Object.is(val,-0))?1:0;let x=Math.abs(val);if(x===Infinity)return s+'111110000000000';if(x===0)return s+'000000000000000';let exp=Math.floor(Math.log2(x));let mant=x/2**exp;let e=exp+15;if(e>=31)return s+'111110000000000';let frac;if(e<=0){frac=Math.round(x/2**(-14)*2**10);if(frac===0)return s+'000000000000000';if(frac>=1024){e=1;frac=0}else return s+'00000'+toBinaryInt(frac,10)}else{frac=Math.round((mant-1)*2**10);if(frac===1024){e++;frac=0;if(e>=31)return s+'111110000000000'} }return String(s)+toBinaryInt(e,5)+toBinaryInt(frac,10)}
+function exactDecimalInfo(input,stored){const original=Number(input);if(!Number.isFinite(original)||!Number.isFinite(stored))return {round:false,msg:''};const round= !Object.is(original,stored); const diff=stored-original; return {round,msg:round?`入力値と保存された値が完全には一致しません。差は約 ${diff} です。`:'入力値は、この形式で表示上は同じ値として保存されています。'} }
+function renderDecode(parsed,fmt,originalInput){const f=formats[fmt];return `${bitView(parsed.bits,fmt)}<div class="grid"><div class="card"><h3>分解</h3><p><span class="pill sign">符号部</span> ${parsed.s} → ${parsed.s==='1'?'負の数':'正の数'}</p><p><span class="pill exp">指数部</span> ${parsed.eBits}₂ = ${parsed.eInt}、実際の指数 = ${parsed.eInt} - ${f.bias}</p><p><span class="pill frac">仮数部</span> ${parsed.fracBits}</p></div><div class="card"><h3>結果</h3><p>正規化した表記：<span class="mono">${parsed.normalized}</span></p><p class="result">１０進数：${String(parsed.value)}</p></div></div><details open><summary>初心者向けの計算手順</summary><ol class="steps"><li>一番左の１ビットを見ます。０なら正、１なら負です。</li><li>次に指数部を２進数から１０進数に直します。今回は <span class="mono">${parsed.eBits}₂ = ${parsed.eInt}</span> です。</li><li>正規化数では、指数部からバイアス ${f.bias} を引きます。</li><li>仮数部の前には、普通は隠れた <span class="mono">1.</span> があると考えます。</li><li>したがって、計算式は <span class="mono">${parsed.formula}</span> です。</li></ol></details>`}
+function convert(){try{const input=$('decInput').value.trim();const value=Number(input);const fmt=Number($('formatSelect').value);if(input===''||Number.isNaN(value))throw new Error('１０進数として読める値を入力してください。');const bits=numToBits(value,fmt);const p=parseBits(bits,fmt);const r=exactDecimalInfo(input,p.value);$('bitsInput').value=bits;$('formatSelect2').value=String(fmt);$('decResult').innerHTML=`${r.round?`<div class="notice"><b>丸め誤差があります。</b> ${r.msg}</div>`:`<div class="ok">${r.msg}</div>`}${renderDecode(p,fmt,input)}`;}catch(e){$('decResult').innerHTML=`<div class="notice">${e.message}</div>`}}
+function decode(){try{const fmt=Number($('formatSelect2').value);const p=parseBits($('bitsInput').value,fmt);$('bitsResult').innerHTML=renderDecode(p,fmt,'');}catch(e){$('bitsResult').innerHTML=`<div class="notice">${e.message}</div>`}}
+$('convertBtn').addEventListener('click',convert);$('decodeBtn').addEventListener('click',decode);$('formatSelect2').addEventListener('change',()=>{const fmt=Number($('formatSelect2').value);$('bitsInput').value=$('bitsInput').value.replace(/\s+/g,'').slice(0,formats[fmt].total)});convert();decode();
+</script>
+</body>
+</html>
